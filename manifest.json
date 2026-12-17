@@ -1,7 +1,8 @@
 {
   "name": "Мой день",
   "short_name": "Мой день",
-  "start_url": "/",
+  "start_url": "/my-day/",
+  "scope": "/my-day/",
   "display": "standalone",
   "background_color": "#1c1c1e",
   "theme_color": "#1c1c1e",

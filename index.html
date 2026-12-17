@@ -117,6 +117,10 @@
 </nav>
 
 <script>
+// ====== ЗАМЕНИТЕ ЭТИ ДВЕ СТРОКИ ======
+const BACKEND_URL = 'https://my-day-backend.layero.app/';
+const VAPID_PUBLIC_KEY = 'BPmfeVUQ0G7n75wYGKn5f4830ou94h8ICYVoeg5PuqegxTqCbZIiRl1Cm9cnhh72FTjYopcNP4u_06lbGaNVLjE';
+
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
@@ -124,6 +128,7 @@ const store = {
 let tasks = store.get('tasks', []);
 let notes = store.get('notes', []);
 let grats = store.get('grats', []);
+let pushActive = false;
 
 const headers = { tasks: 'Задачи', notes: 'Заметки', grat: 'Дневник благодарности' };
 document.querySelectorAll('nav button').forEach(b => {
@@ -162,6 +167,35 @@ attachMic(document.getElementById('micTask'), document.getElementById('taskText'
 attachMic(document.getElementById('micNote'), document.getElementById('noteTitle'));
 attachMic(document.getElementById('micGrat'), document.getElementById('gratText'));
 
+// ====== СИНХРОНИЗАЦИЯ ЗАДАЧ С БЭКЕНДОМ ======
+function syncTasks() {
+  if (!BACKEND_URL || BACKEND_URL.includes('ВАШ_АДРЕС')) return;
+  const payload = tasks.map(t => {
+    let dueMs = null;
+    if (t.date && t.time) {
+      const dt = new Date(t.date + 'T' + t.time + ':00');
+      dueMs = dt.getTime();
+    } else if (t.date) {
+      const dt = new Date(t.date + 'T09:00:00');
+      dueMs = dt.getTime();
+    }
+    return {
+      id: t.id,
+      text: t.text,
+      date: t.date,
+      time: t.time,
+      dueMs: dueMs,
+      done: !!t.done,
+      reminded: !!t.reminded
+    };
+  });
+  fetch(BACKEND_URL + '/api/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }).catch(err => console.warn('syncTasks error', err));
+}
+
 function fmtTask(t) {
   if (!t.date) return '';
   const [y, m, d] = t.date.split('-');
@@ -199,7 +233,7 @@ function renderTasks() {
       const id = b.dataset.id;
       if (b.dataset.act === 'del') tasks = tasks.filter(x => x.id !== id);
       if (b.dataset.act === 'done') { const t = tasks.find(x => x.id === id); if (t) t.done = true; }
-      store.set('tasks', tasks); renderTasks();
+      store.set('tasks', tasks); renderTasks(); syncTasks();
     };
   });
 }
@@ -214,13 +248,16 @@ document.getElementById('addTask').onclick = () => {
     text,
     date: document.getElementById('taskDate').value,
     time: document.getElementById('taskTime').value,
-    done: false
+    done: false,
+    reminded: false
   });
   store.set('tasks', tasks);
   document.getElementById('taskText').value = '';
   document.getElementById('taskDate').value = '';
   document.getElementById('taskTime').value = '';
   renderTasks();
+  syncTasks();
+  initPush();
 };
 
 document.getElementById('addNote').onclick = () => {
@@ -278,7 +315,9 @@ function renderGrats() {
   });
 }
 
+// ====== ЛОКАЛЬНЫЕ НАПОМИНАНИЯ ======
 function checkReminders() {
+  if (pushActive) return;
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   tasks.forEach(t => {
@@ -287,13 +326,14 @@ function checkReminders() {
     const [h, m] = t.time.split(':').map(Number);
     const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
     if (now >= due && now - due < 60000) {
-      notify(t.text);
+      notifyLocal(t.text);
       t.reminded = true;
       store.set('tasks', tasks);
+      syncTasks();
     }
   });
 }
-function notify(text) {
+function notifyLocal(text) {
   if (!('Notification' in window)) { alert('Напоминание: ' + text); return; }
   if (Notification.permission === 'granted') {
     new Notification('Напоминание', { body: text });
@@ -305,7 +345,64 @@ function notify(text) {
 }
 setInterval(checkReminders, 30000);
 
+// ====== PUSH-УВЕДОМЛЕНИЯ ======
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+let pushInited = false;
+async function initPush() {
+  if (pushInited) return;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    console.log('Push не поддерживается');
+    return;
+  }
+  if (!BACKEND_URL || BACKEND_URL.includes('ВАШ_АДРЕС') || !VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY.includes('ВАШ_')) {
+    console.log('Не указан BACKEND_URL или VAPID_PUBLIC_KEY');
+    return;
+  }
+  pushInited = true;
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        console.log('Уведомления запрещены');
+        pushInited = false;
+        return;
+      }
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+      });
+    }
+
+    await fetch(BACKEND_URL + '/api/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sub)
+    });
+    pushActive = true;
+    console.log('Push подписка активна');
+  } catch (err) {
+    console.error('initPush error', err);
+    pushInited = false;
+  }
+}
+
 renderTasks(); renderNotes(); renderGrats();
+syncTasks();
+initPush();
 </script>
 </body>
 </html>

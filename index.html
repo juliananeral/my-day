@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Мой день">
+<meta name="theme-color" content="#1c1c1e">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Мой день</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    background: #1c1c1e; color: #f2f2f7; padding-bottom: 80px;
+  }
+  header { padding: 16px 16px 8px; font-size: 22px; font-weight: 700; }
+  nav {
+    position: fixed; bottom: 0; left: 0; right: 0; display: flex;
+    background: #2c2c2e; border-top: 1px solid #3a3a3c; padding: 6px 0;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+  nav button {
+    flex: 1; background: none; border: none; color: #8e8e93;
+    font-size: 11px; padding: 6px 0; display: flex; flex-direction: column;
+    align-items: center; gap: 2px;
+  }
+  nav button.active { color: #0a84ff; }
+  nav button .ico { font-size: 20px; }
+  section { display: none; padding: 0 16px; }
+  section.active { display: block; }
+  .card {
+    background: #2c2c2e; border-radius: 14px; padding: 12px; margin-bottom: 10px;
+  }
+  input, textarea {
+    width: 100%; background: #1c1c1e; border: 1px solid #3a3a3c; color: #f2f2f7;
+    border-radius: 10px; padding: 10px; font-size: 16px; font-family: inherit;
+    margin-bottom: 8px;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  .btn {
+    background: #0a84ff; color: #fff; border: none; border-radius: 10px;
+    padding: 10px 16px; font-size: 15px; font-weight: 600; width: 100%;
+  }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .mic-row { display: flex; gap: 8px; align-items: stretch; }
+  .mic-btn {
+    background: #3a3a3c; border: none; border-radius: 10px; color: #f2f2f7;
+    font-size: 20px; width: 50px; flex: none;
+  }
+  .mic-btn.recording { background: #ff453a; }
+  .item { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .item .text { flex: 1; white-space: pre-wrap; word-break: break-word; }
+  .item .meta { font-size: 12px; color: #8e8e93; margin-top: 2px; }
+  .done { opacity: 0.4; text-decoration: line-through; }
+  .del { background: none; border: none; color: #ff453a; font-size: 16px; flex: none; }
+  h3 { margin: 14px 0 6px; font-size: 14px; color: #8e8e93; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+  .empty { color: #636366; font-size: 14px; padding: 12px 0; }
+  .grat-day { border-left: 3px solid #30d158; padding-left: 10px; margin-bottom: 12px; }
+  .grat-day .date { font-size: 12px; color: #8e8e93; margin-bottom: 2px; }
+</style>
+</head>
+<body>
+
+<header id="header">Задачи</header>
+
+<section id="tab-tasks" class="active">
+  <div class="card">
+    <div class="mic-row">
+      <input id="taskText" placeholder="Что сделать? Наговорите или введите">
+      <button class="mic-btn" id="micTask">🎤</button>
+    </div>
+    <div class="row">
+      <input type="date" id="taskDate">
+      <input type="time" id="taskTime">
+    </div>
+    <button class="btn" id="addTask">Добавить задачу</button>
+  </div>
+  <h3>Активные</h3>
+  <div id="taskList"></div>
+  <h3>Выполненные</h3>
+  <div id="taskDone"></div>
+</section>
+
+<section id="tab-notes">
+  <div class="card">
+    <div class="mic-row">
+      <input id="noteTitle" placeholder="Заголовок">
+      <button class="mic-btn" id="micNote">🎤</button>
+    </div>
+    <textarea id="noteText" placeholder="Текст заметки…"></textarea>
+    <button class="btn" id="addNote">Сохранить заметку</button>
+  </div>
+  <input id="noteSearch" placeholder="🔍 Поиск по заметкам" style="margin: 10px 0;">
+  <div id="noteList"></div>
+</section>
+
+<section id="tab-grat">
+  <div class="card">
+    <div class="mic-row">
+      <textarea id="gratText" placeholder="За что вы благодарны сегодня?"></textarea>
+      <button class="mic-btn" id="micGrat">🎤</button>
+    </div>
+    <button class="btn" id="addGrat">Записать</button>
+  </div>
+  <h3>Записи</h3>
+  <div id="gratList"></div>
+</section>
+
+<nav>
+  <button class="active" data-tab="tasks"><span class="ico">✅</span>Задачи</button>
+  <button data-tab="notes"><span class="ico">📝</span>Заметки</button>
+  <button data-tab="grat"><span class="ico">🙏</span>Благодарность</button>
+</nav>
+
+<script>
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+};
+let tasks = store.get('tasks', []);
+let notes = store.get('notes', []);
+let grats = store.get('grats', []);
+
+const headers = { tasks: 'Задачи', notes: 'Заметки', grat: 'Дневник благодарности' };
+document.querySelectorAll('nav button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('section').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+    document.getElementById('header').textContent = headers[b.dataset.tab];
+  };
+});
+
+function attachMic(btn, target) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    btn.onclick = () => alert('Голосовой ввод не поддерживается. Надиктуйте через клавиатуру (кнопка 🎤 на клавиатуре).');
+    return;
+  }
+  let rec = null, active = false;
+  btn.onclick = () => {
+    if (active) { rec && rec.stop(); return; }
+    rec = new SR();
+    rec.lang = 'ru-RU';
+    rec.interimResults = false;
+    rec.onstart = () => { active = true; btn.classList.add('recording'); };
+    rec.onend = () => { active = false; btn.classList.remove('recording'); };
+    rec.onerror = (e) => { active = false; btn.classList.remove('recording'); alert('Ошибка: ' + e.error); };
+    rec.onresult = (e) => {
+      const text = e.results[0][0].transcript;
+      target.value = (target.value ? target.value + ' ' : '') + text;
+    };
+    rec.start();
+  };
+}
+attachMic(document.getElementById('micTask'), document.getElementById('taskText'));
+attachMic(document.getElementById('micNote'), document.getElementById('noteTitle'));
+attachMic(document.getElementById('micGrat'), document.getElementById('gratText'));
+
+function fmtTask(t) {
+  if (!t.date) return '';
+  const [y, m, d] = t.date.split('-');
+  let s = `${d}.${m}.${y}`;
+  if (t.time) s += ` в ${t.time}`;
+  return s;
+}
+function renderTasks() {
+  const active = tasks.filter(t => !t.done);
+  const done = tasks.filter(t => t.done);
+  const list = document.getElementById('taskList');
+  const doneList = document.getElementById('taskDone');
+  list.innerHTML = active.length ? '' : '<div class="empty">Пока нет активных задач</div>';
+  doneList.innerHTML = done.length ? '' : '<div class="empty">Нет выполненных</div>';
+  active.sort((a, b) => (a.date || '9') + (a.time || '') > (b.date || '9') + (b.time || '') ? 1 : -1);
+  active.forEach(t => {
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.innerHTML = `<div class="item">
+      <div class="text">${escapeHtml(t.text)}<div class="meta">${fmtTask(t)}</div></div>
+      <button class="del" data-id="${t.id}" data-act="done">✓</button>
+      <button class="del" data-id="${t.id}" data-act="del">✕</button>
+    </div>`;
+    list.appendChild(div);
+  });
+  done.forEach(t => {
+    const div = document.createElement('div');
+    div.className = 'card done';
+    div.innerHTML = `<div class="item"><div class="text">${escapeHtml(t.text)}<div class="meta">${fmtTask(t)}</div></div>
+      <button class="del" data-id="${t.id}" data-act="del">✕</button></div>`;
+    doneList.appendChild(div);
+  });
+  document.querySelectorAll('[data-act]').forEach(b => {
+    b.onclick = () => {
+      const id = b.dataset.id;
+      if (b.dataset.act === 'del') tasks = tasks.filter(x => x.id !== id);
+      if (b.dataset.act === 'done') { const t = tasks.find(x => x.id === id); if (t) t.done = true; }
+      store.set('tasks', tasks); renderTasks();
+    };
+  });
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+document.getElementById('addTask').onclick = () => {
+  const text = document.getElementById('taskText').value.trim();
+  if (!text) return;
+  tasks.push({
+    id: Date.now() + '' + Math.random().toString(36).slice(2, 6),
+    text,
+    date: document.getElementById('taskDate').value,
+    time: document.getElementById('taskTime').value,
+    done: false
+  });
+  store.set('tasks', tasks);
+  document.getElementById('taskText').value = '';
+  document.getElementById('taskDate').value = '';
+  document.getElementById('taskTime').value = '';
+  renderTasks();
+};
+
+document.getElementById('addNote').onclick = () => {
+  const title = document.getElementById('noteTitle').value.trim();
+  const text = document.getElementById('noteText').value.trim();
+  if (!title && !text) return;
+  notes.unshift({ id: Date.now() + '' + Math.random().toString(36).slice(2, 6), title, text, ts: Date.now() });
+  store.set('notes', notes);
+  document.getElementById('noteTitle').value = '';
+  document.getElementById('noteText').value = '';
+  renderNotes();
+};
+function renderNotes() {
+  const q = document.getElementById('noteSearch').value.toLowerCase();
+  const list = document.getElementById('noteList');
+  const filtered = notes.filter(n => !q || n.title.toLowerCase().includes(q) || n.text.toLowerCase().includes(q));
+  list.innerHTML = filtered.length ? '' : '<div class="empty">Заметок нет</div>';
+  filtered.forEach(n => {
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.innerHTML = `<div class="item">
+      <div class="text"><strong>${escapeHtml(n.title)}</strong><br>${escapeHtml(n.text)}
+        <div class="meta">${new Date(n.ts).toLocaleDateString('ru-RU')}</div></div>
+      <button class="del" data-nid="${n.id}">✕</button>
+    </div>`;
+    list.appendChild(div);
+  });
+  document.querySelectorAll('[data-nid]').forEach(b => {
+    b.onclick = () => { notes = notes.filter(x => x.id !== b.dataset.nid); store.set('notes', notes); renderNotes(); };
+  });
+}
+document.getElementById('noteSearch').oninput = renderNotes;
+
+document.getElementById('addGrat').onclick = () => {
+  const text = document.getElementById('gratText').value.trim();
+  if (!text) return;
+  const today = new Date().toLocaleDateString('ru-RU');
+  grats.unshift({ id: Date.now() + '' + Math.random().toString(36).slice(2, 6), text, date: today, ts: Date.now() });
+  store.set('grats', grats);
+  document.getElementById('gratText').value = '';
+  renderGrats();
+};
+function renderGrats() {
+  const list = document.getElementById('gratList');
+  list.innerHTML = grats.length ? '' : '<div class="empty">Пока нет записей</div>';
+  grats.forEach(g => {
+    const div = document.createElement('div');
+    div.className = 'card grat-day';
+    div.innerHTML = `<div class="date">${g.date}</div><div class="text">${escapeHtml(g.text)}</div>
+      <button class="del" data-gid="${g.id}" style="float:right">✕</button>`;
+    list.appendChild(div);
+  });
+  document.querySelectorAll('[data-gid]').forEach(b => {
+    b.onclick = () => { grats = grats.filter(x => x.id !== b.dataset.gid); store.set('grats', grats); renderGrats(); };
+  });
+}
+
+function checkReminders() {
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  tasks.forEach(t => {
+    if (t.done || t.reminded) return;
+    if (t.date !== today || !t.time) return;
+    const [h, m] = t.time.split(':').map(Number);
+    const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+    if (now >= due && now - due < 60000) {
+      notify(t.text);
+      t.reminded = true;
+      store.set('tasks', tasks);
+    }
+  });
+}
+function notify(text) {
+  if (!('Notification' in window)) { alert('Напоминание: ' + text); return; }
+  if (Notification.permission === 'granted') {
+    new Notification('Напоминание', { body: text });
+  } else if (Notification.permission !== 'denied') {
+    Notification.requestPermission().then(p => { if (p === 'granted') new Notification('Напоминание', { body: text }); });
+  } else {
+    alert('Напоминание: ' + text);
+  }
+}
+setInterval(checkReminders, 30000);
+
+renderTasks(); renderNotes(); renderGrats();
+</script>
+</body>
+</html>
